@@ -1,0 +1,27 @@
+const { contextBridge, ipcRenderer } = require("electron");
+contextBridge.exposeInMainWorld("api", {
+  packs: () => ipcRenderer.invoke("packs"),
+  installPack: (f, id) => ipcRenderer.invoke("install", f, id),
+  openFolder: (k, d) => ipcRenderer.invoke("folder", k, d),
+  mods: d => ipcRenderer.invoke("mods", d),
+  modAct: (a, d, f) => ipcRenderer.invoke("modact", a, d, f),
+  instAct: (a, d) => ipcRenderer.invoke("instact", a, d),
+  mkInst: n => ipcRenderer.invoke("mkinst", n),
+  versions: () => ipcRenderer.invoke("versions"),
+  uuid: n => ipcRenderer.invoke("uuid", n),
+  launch: o => ipcRenderer.invoke("launch", o),
+  stop: id => ipcRenderer.invoke("stop", id),
+  running: () => ipcRenderer.invoke("running"),
+  rename: (d, n) => ipcRenderer.invoke("rename", d, n),
+  sys: () => ipcRenderer.invoke("sys"),
+  javas: () => ipcRenderer.invoke("javas"),
+  worldBackup: () => ipcRenderer.invoke("worldbk"),
+  autostart: v => ipcRenderer.invoke("autostart", v),
+  msLogin: () => ipcRenderer.invoke("mslogin"),
+  msRestore: u => ipcRenderer.invoke("msrestore", u),
+  msForget: u => ipcRenderer.invoke("msforget", u),
+  feed: (r, f) => ipcRenderer.invoke("feed", r, f),
+  about: () => ipcRenderer.invoke("about"),
+  openUrl: u => ipcRenderer.invoke("openurl", u),
+  onLog: cb => ipcRenderer.on("log", (_, m) => cb(m))
+});

@@ -1,0 +1,14 @@
+[
+  {
+    "tag": "1.1.0",
+    "name": "Nueva interfaz",
+    "date": "2026-12-03",
+    "body": "- Barra lateral vertical con iconos, indicador de sección y modo contraído.\n- Barra superior con versiones del cliente, novedades, notificaciones y estado del launcher.\n- Xenium Optimizer como sección propia: RAM, CPU, argumentos JVM y perfiles de rendimiento.\n- Menú de instancia con iniciar y cerrar Minecraft, renombrar y copia de seguridad.\n- Inicio de sesión con Microsoft (autenticación oficial) y modo offline.\n- Átomo giratorio de fondo y animaciones suaves."
+  },
+  {
+    "tag": "1.0.0",
+    "name": "Primera versión",
+    "date": "",
+    "body": "- Lanzador de Minecraft con descarga automática de Java.\n- Soporte de Vanilla, Fabric, Quilt y Forge.\n- Instancias independientes, gestor de mods y modpacks.\n- Skins y capas locales, ajustes de apariencia y rendimiento."
+  }
+]

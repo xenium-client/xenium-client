@@ -1,0 +1,4 @@
+[
+  { "id": "2026-12-mantenimiento", "type": "maintenance", "title": "Mantenimiento programado", "body": "Los servidores de actualización estarán en mantenimiento.", "date": "2026-12-10", "until": "2026-12-11T00:00:00Z" },
+  { "id": "2026-12-nueva-funcion", "type": "feature", "title": "Nueva función", "body": "Descripción de la novedad.", "date": "2026-12-03" }
+]
