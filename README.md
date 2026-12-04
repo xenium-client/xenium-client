@@ -19,8 +19,8 @@ Launcher de Minecraft Java de código abierto, hecho con Electron.
 
 ## Instalador
 
-```Acepta las opciones que se abren en el panel y descarga.
-```
+- Acepta las opciones que se abren en el panel y descarga.
+
 ## Actualizaciones y anuncios
 
 En **Ajustes > Launcher** puedes poner `usuario/repositorio`. Xenium leerá:
