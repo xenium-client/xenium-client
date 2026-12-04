@@ -109,13 +109,36 @@ async function setupLoader(o, send) {
   }
   return {};
 }
+function setSkinPack(gd, on) {
+  const op = path.join(gd, "options.txt"); let t = ""; try { t = fs.readFileSync(op, "utf8"); } catch (e) {}
+  const nl = t.includes("\r\n") ? "\r\n" : "\n", mine = "file/XeniumSkin", m = t.match(/^resourcePacks:([^\r\n]*)/m);
+  let list = ["vanilla"];
+  if (m) { try { list = JSON.parse(m[1]); } catch (e) { return; } }
+  list = list.filter(x => x !== mine && x !== "file/EtysusSkin"); if (on) list.push(mine);
+  const line = "resourcePacks:" + JSON.stringify(list);
+  if (m) t = t.replace(/^resourcePacks:[^\r\n]*/m, line);
+  else if (on) t += (t && !t.endsWith("\n") ? nl : "") + line + nl;
+  else return;
+  fs.writeFileSync(op, t);
+}
+const PF = [["1.8", 1], ["1.9", 2], ["1.11", 3], ["1.13", 4], ["1.15", 5], ["1.16.2", 6], ["1.17", 7], ["1.18", 8], ["1.19", 9], ["1.19.3", 12], ["1.19.4", 13], ["1.20", 15], ["1.20.2", 18], ["1.20.3", 22], ["1.20.5", 32], ["1.21", 34], ["1.21.2", 42], ["1.21.4", 46], ["1.21.5", 55], ["1.21.6", 63], ["1.21.7", 64], ["1.21.9", 69]];
+function packFormat(v) {
+  const n = s => { const p = String(s).split(".").map(x => parseInt(x) || 0); return p[0] * 1e6 + (p[1] || 0) * 1e3 + (p[2] || 0); };
+  if (!/^\d+\.\d+/.test(v || "")) return 69;
+  let f = 1; for (const [k, val] of PF) if (n(k) <= n(v)) f = val; return f;
+}
 function applySkin(gd, o) {
   if (o.cape) { const cd = path.join(gd, "CustomSkinLoader", "LocalSkins", "capes"); fs.mkdirSync(cd, { recursive: true }); fs.writeFileSync(path.join(cd, o.name + ".png"), Buffer.from(o.cape.split(",")[1], "base64")); }
-  if (!o.skin) return;
+  if (!o.skin) {
+    for (const n of ["XeniumSkin", "EtysusSkin"]) fs.rmSync(path.join(gd, "resourcepacks", n), { recursive: true, force: true });
+    fs.rmSync(path.join(gd, "CustomSkinLoader", "LocalSkins", "skins", o.name + ".png"), { force: true });
+    fs.rmSync(path.join(gd, "CustomSkinLoader", "LocalSkins", o.name + ".json"), { force: true });
+    setSkinPack(gd, false); return;
+  }
   const png = Buffer.from(o.skin.split(",")[1], "base64");
   const rp = path.join(gd, "resourcepacks", "XeniumSkin"), T = path.join(rp, "assets", "minecraft", "textures", "entity");
   fs.rmSync(rp, { recursive: true, force: true }); fs.mkdirSync(T, { recursive: true });
-  fs.writeFileSync(path.join(rp, "pack.mcmeta"), JSON.stringify({ pack: { pack_format: 15, description: "Xenium skin", supported_formats: { min_inclusive: 1, max_inclusive: 999 } } }));
+  fs.writeFileSync(path.join(rp, "pack.mcmeta"), JSON.stringify({ pack: { pack_format: packFormat(o.v), description: "Xenium skin", supported_formats: { min_inclusive: 1, max_inclusive: 999 }, min_format: 1, max_format: 999 } }));
   // Solo se reemplaza la skin por defecto que le toca a TU UUID (la del resto de jugadores no cambia)
   const names = ["alex", "ari", "efe", "kai", "makena", "noor", "steve", "sunny", "zuri"];
   const x = o.uuid.replace(/-/g, ""), hi = BigInt("0x" + x.slice(0, 16)), lo = BigInt("0x" + x.slice(16)), hl = hi ^ lo;
@@ -125,9 +148,10 @@ function applySkin(gd, o) {
   for (const w of ["wide", "slim"]) { const d = path.join(T, "player", w); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, nm + ".png"), png); }
   const cl = path.join(gd, "CustomSkinLoader", "LocalSkins", "skins"); fs.mkdirSync(cl, { recursive: true });
   fs.writeFileSync(path.join(cl, o.name + ".png"), png);
-  const op = path.join(gd, "options.txt"); let t = ""; try { t = fs.readFileSync(op, "utf8"); } catch (e) {}
-  t = /^resourcePacks:/m.test(t) ? t.replace(/^resourcePacks:.*$/m, l => l.includes("XeniumSkin") ? l : l.replace(/\]$/, ',"file/XeniumSkin"]')) : t + (t && !t.endsWith("\n") ? "\n" : "") + 'resourcePacks:["vanilla","file/XeniumSkin"]\n';
-  fs.writeFileSync(op, t);
+  fs.writeFileSync(path.join(gd, "CustomSkinLoader", "LocalSkins", o.name + ".json"), JSON.stringify({ username: o.name, skins: { [o.model === "slim" ? "slim" : "default"]: "skins/" + o.name + ".png" }, ...(o.cape ? { cape: "capes/" + o.name + ".png" } : {}) }));
+  setSkinPack(gd, true);
+  const mm = /^1\.(\d+)(?:\.(\d+))?/.exec(o.v || ""), old = mm && (+mm[1] < 19 || (+mm[1] === 19 && +(mm[2] || 0) < 3));
+  return old ? !!(h & 1) : (((h % 18) + 18) % 18) < 9;
 }
 ipcMain.handle("mods", (_, d) => {
   const md = path.join(D.inst(), d, "mods"); fs.mkdirSync(md, { recursive: true });
@@ -151,6 +175,26 @@ ipcMain.handle("instact", async (_, a, d) => {
   }
   if (a === "del") { if ((await dialog.showMessageBox(win, { type: "warning", buttons: ["Cancelar", "Eliminar"], defaultId: 0, message: `¿Eliminar la instancia "${d}" y todos sus archivos (mundos incluidos)?` })).response !== 1) return false; fs.rmSync(src, { recursive: true, force: true }); return true; }
 });
+const UA = { "User-Agent": "Xenium-Client/1.1.0 (launcher de Minecraft)" };
+ipcMain.handle("mrsearch", async (_, q, v, loader) => {
+  const f = [["project_type:mod"]]; if (v) f.push(["versions:" + v]); if (loader && loader !== "Vanilla") f.push(["categories:" + loader.toLowerCase()]);
+  const r = await net.fetch(`https://api.modrinth.com/v2/search?query=${encodeURIComponent(q || "")}&limit=20&index=${q ? "relevance" : "downloads"}&facets=${encodeURIComponent(JSON.stringify(f))}`, { headers: UA });
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  return (await r.json()).hits.map(h => ({ id: h.project_id, name: h.title, desc: h.description, icon: h.icon_url || "" }));
+});
+ipcMain.handle("mrinstall", async (_, id, v, loader, d) => {
+  const q = "game_versions=" + encodeURIComponent(JSON.stringify([v])) + (loader && loader !== "Vanilla" ? "&loaders=" + encodeURIComponent(JSON.stringify([loader.toLowerCase()])) : "");
+  const r = await net.fetch(`https://api.modrinth.com/v2/project/${encodeURIComponent(id)}/version?${q}`, { headers: UA });
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  const vs = await r.json(); if (!vs.length) throw new Error("no hay versión compatible con " + v + " " + loader);
+  const f = vs[0].files.find(x => x.primary) || vs[0].files[0];
+  const dest = path.join(D.inst(), d, "mods", path.basename(f.filename)); fs.mkdirSync(path.dirname(dest), { recursive: true });
+  const rr = await net.fetch(f.url, { headers: UA }); if (!rr.ok) throw new Error("HTTP " + rr.status);
+  const buf = Buffer.from(await rr.arrayBuffer());
+  if (f.hashes && f.hashes.sha512 && crypto.createHash("sha512").update(buf).digest("hex") !== f.hashes.sha512) throw new Error("la descarga no coincide con el hash de Modrinth");
+  fs.writeFileSync(dest, buf);
+  return { file: path.basename(f.filename), deps: (vs[0].dependencies || []).filter(x => x.dependency_type === "required").length };
+});
 ipcMain.handle("versions", async () => (await jget("https://launchermeta.mojang.com/mc/game/version_manifest_v2.json")).versions.filter(v => v.type === "release" || v.type === "snapshot").map(v => ({ id: v.id, type: v.type })));
 ipcMain.handle("launch", async (_, o) => {
   const send = m => win && win.webContents.send("log", m);
@@ -158,7 +202,8 @@ ipcMain.handle("launch", async (_, o) => {
     const gd = mkDir(o.dir || String(o.id));
     const java = await ensureJava(await javaFor(o.v), send);
     const ld = o.custom ? { custom: o.custom } : o.forge ? { forge: path.join(gd, o.forge) } : await setupLoader(o, send);
-    applySkin(gd, o);
+    const gs = applySkin(gd, o);
+    if (o.skin && gs !== undefined && (gs ? "slim" : "classic") !== (o.model || "classic")) send({ t: "Aviso: sin CustomSkinLoader, el juego offline usa el modelo " + (gs ? "slim" : "clásico") + " para tu UUID; para que el modelo elegido sea exacto instala CustomSkinLoader." });
     const L = new Client();
     const auth = o.acct === "ms" ? await msAuth(o.uuid) : { access_token: o.uuid, client_token: o.uuid, uuid: o.uuid, name: o.name, user_properties: "{}", meta: { type: "mojang", demo: false } };
     const opts = {
