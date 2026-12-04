@@ -17,7 +17,7 @@ Launcher de Minecraft Java de código abierto, hecho con Electron.
 - Windows 10/11
 - 4 GB RAM
 
-## Instalador
+## Instalacion
 
 - Accede a la sección __Releases.__
 - Descarga la ultima version de Xenium.
