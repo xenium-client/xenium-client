@@ -19,7 +19,10 @@ Launcher de Minecraft Java de código abierto, hecho con Electron.
 
 ## Instalador
 
-- Acepta las opciones que se abren en el panel y descarga.
+- Accede a la sección __Releases.__
+- Descarga la ultima version de Xenium.
+- Ejecuta el instalador `.exe`.
+- Sigue las instrucciones de instalacion.
 
 ## Actualizaciones y anuncios
 
