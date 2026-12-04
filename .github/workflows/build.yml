@@ -21,8 +21,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Xenium-Client-Setup
-          path: dist/Xenium-Client-Setup-*.exe
+          path: dist/*.exe
+          if-no-files-found: error
       - if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/Xenium-Client-Setup-*.exe
+          files: dist/*.exe
