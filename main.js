@@ -195,6 +195,34 @@ ipcMain.handle("mrinstall", async (_, id, v, loader, d) => {
   fs.writeFileSync(dest, buf);
   return { file: path.basename(f.filename), deps: (vs[0].dependencies || []).filter(x => x.dependency_type === "required").length };
 });
+// PT-START
+const PT = () => J("playtime.json");
+const ptRead = () => { try { const o = JSON.parse(fs.readFileSync(PT(), "utf8")); o.total = o.total || {}; o.pending = o.pending || []; return o; } catch (e) { return { total: {}, pending: [], hist: [] }; } };
+const ptWrite = o => { fs.mkdirSync(path.dirname(PT()), { recursive: true }); fs.writeFileSync(PT(), JSON.stringify(o)); };
+function ptFinish(s, end) {
+  const o = ptRead(); if (!o.pending.some(x => x.pid === s.pid && x.start === s.start)) return;
+  o.pending = o.pending.filter(x => !(x.pid === s.pid && x.start === s.start));
+  const mins = Math.max(0, Math.round((end - s.start) / 60000));
+  o.total[s.dir] = (o.total[s.dir] || 0) + mins;
+  o.hist = [{ dir: s.dir, n: s.n, m: mins, at: end }].concat(o.hist || []).slice(0, 20); ptWrite(o);
+  if (win && !win.isDestroyed()) win.webContents.send("playtime", { dir: s.dir, n: s.n, mins, total: o.total[s.dir], at: end });
+}
+function ptStart(proc, o) {
+  const s = { pid: proc.pid, dir: o.dir || String(o.id), n: o.iname || o.dir || String(o.id), start: Date.now() };
+  const d = ptRead(); d.pending.push(s); ptWrite(d);
+  const alive = () => { try { process.kill(s.pid, 0); return true; } catch (e) { return false; } };
+  const iv = setInterval(() => { if (!alive()) { clearInterval(iv); ptFinish(s, Date.now()); } }, 15000);
+  proc.once("close", () => { clearInterval(iv); ptFinish(s, Date.now()); });
+}
+function ptRecover() {
+  for (const s of ptRead().pending) {
+    const alive = () => { try { process.kill(s.pid, 0); return true; } catch (e) { return false; } };
+    if (alive()) { const iv = setInterval(() => { if (!alive()) { clearInterval(iv); ptFinish(s, Date.now()); } }, 15000); }
+    else { let end = s.start; try { const st = fs.statSync(path.join(D.inst(), s.dir, "logs", "latest.log")); if (st.mtimeMs > s.start) end = st.mtimeMs; } catch (e) {} ptFinish(s, end); }
+  }
+}
+ipcMain.handle("playtime", () => { const d = ptRead(); return { total: d.total, hist: d.hist || [] }; });
+// PT-END
 ipcMain.handle("versions", async () => (await jget("https://launchermeta.mojang.com/mc/game/version_manifest_v2.json")).versions.filter(v => v.type === "release" || v.type === "snapshot").map(v => ({ id: v.id, type: v.type })));
 ipcMain.handle("launch", async (_, o) => {
   const send = m => win && win.webContents.send("log", m);
@@ -221,7 +249,7 @@ ipcMain.handle("launch", async (_, o) => {
     const proc = await L.launch(opts);
     if (!proc) send({ t: "No se pudo iniciar el juego." });
     else {
-      RUN[o.id] = proc; proc.once("close", () => { delete RUN[o.id]; win && !win.isDestroyed() && win.webContents.send("log", { running: Object.keys(RUN) }); });
+      RUN[o.id] = proc; ptStart(proc, o); proc.once("close", () => { delete RUN[o.id]; win && !win.isDestroyed() && win.webContents.send("log", { running: Object.keys(RUN) }); });
       send({ t: "Juego iniciado.", running: Object.keys(RUN) });
       if (o.after === "min") win.minimize(); if (o.after === "close") setTimeout(() => app.quit(), 1500);
     }
@@ -325,3 +353,5 @@ app.whenReady().then(() => {
   win.loadFile("index.html");
 });
 app.on("window-all-closed", () => app.quit());
+
+app.whenReady().then(() => setTimeout(ptRecover, 3000));
