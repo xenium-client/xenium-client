@@ -15,25 +15,12 @@ Launcher de Minecraft Java de código abierto, hecho con Electron.
 ## Requisitos
 
 - Windows 10/11
-- [Node.js LTS](https://nodejs.org)
+- 4 GB RAM
 
-## Ejecutar en desarrollo
+## Instalador
 
-```bash
-npm install
-npm start
+```Acepta las opciones que se abren en el panel y descarga.
 ```
-
-## Crear el instalador
-
-En Windows, abre `CREAR-INSTALADOR.bat`, o ejecuta:
-
-```bash
-npm run dist
-```
-
-El instalador queda en la carpeta `dist/`.
-
 ## Actualizaciones y anuncios
 
 En **Ajustes > Launcher** puedes poner `usuario/repositorio`. Xenium leerá:
