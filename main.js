@@ -223,6 +223,53 @@ function ptRecover() {
 }
 ipcMain.handle("playtime", () => { const d = ptRead(); return { total: d.total, hist: d.hist || [] }; });
 // PT-END
+// SK-START
+const http = require("http");
+async function ensureAgent(send) {
+  const jar = J("runtime", "authlib-injector.jar"); if (fs.existsSync(jar)) return jar;
+  send({ t: "Descargando authlib-injector…" });
+  const meta = await jget("https://authlib-injector.yushi.moe/artifact/latest.json");
+  const r = await net.fetch(meta.download_url); if (!r.ok) throw new Error("HTTP " + r.status);
+  const buf = Buffer.from(await r.arrayBuffer());
+  if (meta.checksums && meta.checksums.sha256 && crypto.createHash("sha256").update(buf).digest("hex") !== meta.checksums.sha256) throw new Error("hash no coincide");
+  fs.mkdirSync(path.dirname(jar), { recursive: true }); fs.writeFileSync(jar, buf); return jar;
+}
+async function startSkinServer(o, send) {
+  const jar = await ensureAgent(send), id = o.uuid.replace(/-/g, ""), bin = s => s ? Buffer.from(s.split(",")[1], "base64") : null;
+  const sha = b => crypto.createHash("sha1").update(b).digest("hex"), skin = bin(o.skin), cape = bin(o.cape);
+  const sh = skin && sha(skin), ch = cape && sha(cape);
+  const server = http.createServer((req, res) => {
+    const u = req.url.split("?")[0], j = (c, b) => { res.writeHead(c, { "Content-Type": "application/json" }); res.end(JSON.stringify(b)); };
+    const png = b => { res.writeHead(200, { "Content-Type": "image/png" }); res.end(b); };
+    if (u === "/") return j(200, { meta: { serverName: "Xenium", implementationName: "xenium-client", implementationVersion: "1" }, skinDomains: ["127.0.0.1"] });
+    if (skin && u === "/textures/" + sh) return png(skin);
+    if (cape && u === "/textures/" + ch) return png(cape);
+    if (u.startsWith("/sessionserver/session/minecraft/profile/")) {
+      if (u.split("/").pop() !== id) { res.writeHead(204); return res.end(); }
+      const base = `http://127.0.0.1:${server.address().port}/textures/`, tx = {};
+      if (skin) tx.SKIN = { url: base + sh, ...(o.model === "slim" ? { metadata: { model: "slim" } } : {}) };
+      if (cape) tx.CAPE = { url: base + ch };
+      const value = Buffer.from(JSON.stringify({ timestamp: Date.now(), profileId: id, profileName: o.name, textures: tx })).toString("base64");
+      return j(200, { id, name: o.name, properties: [{ name: "textures", value }] });
+    }
+    if (u === "/api/profiles/minecraft" && req.method === "POST") return j(200, [{ id, name: o.name }]);
+    res.writeHead(404); res.end();
+  });
+  await new Promise((ok, no) => { server.once("error", no); server.listen(0, "127.0.0.1", ok); });
+  return { server, args: [`-javaagent:${jar}=http://127.0.0.1:${server.address().port}`, "-Dauthlibinjector.noShowServerName"] };
+}
+ipcMain.handle("skinimport", async (_, name) => {
+  name = String(name).trim(); if (!/^\w{3,16}$/.test(name)) throw new Error("nombre no válido");
+  let r = await net.fetch("https://api.minecraftservices.com/minecraft/profile/lookup/name/" + name);
+  if (!r.ok) r = await net.fetch("https://api.mojang.com/users/profiles/minecraft/" + name);
+  if (!r.ok) throw new Error("jugador no encontrado");
+  const p = await jget("https://sessionserver.mojang.com/session/minecraft/profile/" + (await r.json()).id);
+  const tex = JSON.parse(Buffer.from(p.properties.find(x => x.name === "textures").value, "base64").toString()).textures;
+  if (!tex.SKIN) throw new Error("ese jugador no tiene skin");
+  const png = async u => "data:image/png;base64," + Buffer.from(await (await net.fetch(u)).arrayBuffer()).toString("base64");
+  return { skin: await png(tex.SKIN.url), model: tex.SKIN.metadata && tex.SKIN.metadata.model === "slim" ? "slim" : "classic", cape: tex.CAPE ? await png(tex.CAPE.url) : "" };
+});
+// SK-END
 ipcMain.handle("versions", async () => (await jget("https://launchermeta.mojang.com/mc/game/version_manifest_v2.json")).versions.filter(v => v.type === "release" || v.type === "snapshot").map(v => ({ id: v.id, type: v.type })));
 ipcMain.handle("launch", async (_, o) => {
   const send = m => win && win.webContents.send("log", m);
@@ -230,8 +277,10 @@ ipcMain.handle("launch", async (_, o) => {
     const gd = mkDir(o.dir || String(o.id));
     const java = await ensureJava(await javaFor(o.v), send);
     const ld = o.custom ? { custom: o.custom } : o.forge ? { forge: path.join(gd, o.forge) } : await setupLoader(o, send);
-    const gs = applySkin(gd, o);
-    if (o.skin && gs !== undefined && (gs ? "slim" : "classic") !== (o.model || "classic")) send({ t: "Aviso: sin CustomSkinLoader, el juego offline usa el modelo " + (gs ? "slim" : "clásico") + " para tu UUID; para que el modelo elegido sea exacto instala CustomSkinLoader." });
+    let inj = null;
+    if (o.acct !== "ms" && (o.skin || o.cape)) { try { inj = await startSkinServer(o, send); } catch (e) { send({ t: "Skins precisas no disponibles (" + e.message + "); usando el método alternativo." }); } }
+    if (inj) { for (const n of ["XeniumSkin", "EtysusSkin"]) fs.rmSync(path.join(gd, "resourcepacks", n), { recursive: true, force: true }); setSkinPack(gd, false); }
+    else { const gs = applySkin(gd, o); if (o.skin && gs !== undefined && (gs ? "slim" : "classic") !== (o.model || "classic")) send({ t: "Aviso: sin el modo preciso, el juego offline usa el modelo " + (gs ? "slim" : "clásico") + " para tu UUID." }); }
     const L = new Client();
     const auth = o.acct === "ms" ? await msAuth(o.uuid) : { access_token: o.uuid, client_token: o.uuid, uuid: o.uuid, name: o.name, user_properties: "{}", meta: { type: "mojang", demo: false } };
     const opts = {
@@ -246,12 +295,14 @@ ipcMain.handle("launch", async (_, o) => {
     L.on("close", c => { send({ t: "El juego se cerró (código " + c + ")", done: 1, p: 100 }); if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
     if (Array.isArray(o.jvm) && o.jvm.length) opts.customArgs = o.jvm.filter(a => typeof a === "string" && /^-[-A-Za-z]/.test(a));
     if (o.minram) opts.memory.min = o.minram + "G";
+    if (inj) opts.customArgs = (opts.customArgs || []).concat(inj.args);
     const proc = await L.launch(opts);
+    if (inj) { if (proc) proc.once("close", () => inj.server.close()); else inj.server.close(); }
     if (!proc) send({ t: "No se pudo iniciar el juego." });
     else {
       RUN[o.id] = proc; ptStart(proc, o); proc.once("close", () => { delete RUN[o.id]; win && !win.isDestroyed() && win.webContents.send("log", { running: Object.keys(RUN) }); });
       send({ t: "Juego iniciado.", running: Object.keys(RUN) });
-      if (o.after === "min") win.minimize(); if (o.after === "close") setTimeout(() => app.quit(), 1500);
+      if (o.after === "min") win.minimize(); if (o.after === "close") { if (inj) { send({ t: "Con skins activas el launcher se queda minimizado para servirlas." }); win.minimize(); } else setTimeout(() => app.quit(), 1500); }
     }
   } catch (e) { send({ t: "Error: " + e.message }); }
 });

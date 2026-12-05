@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld("api", {
   mrInstall: (id, v, l, d) => ipcRenderer.invoke("mrinstall", id, v, l, d),
   playtime: () => ipcRenderer.invoke("playtime"),
   onPlaytime: cb => ipcRenderer.on("playtime", (_, m) => cb(m)),
+  skinImport: n => ipcRenderer.invoke("skinimport", n),
   mkInst: n => ipcRenderer.invoke("mkinst", n),
   versions: () => ipcRenderer.invoke("versions"),
   uuid: n => ipcRenderer.invoke("uuid", n),
