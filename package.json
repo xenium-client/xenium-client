@@ -23,6 +23,7 @@
     "files": [
       "main.js",
       "preload.js",
+      "cloud.json",
       "index.html",
       "build/icon.png",
       "build/icon.ico",
