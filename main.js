@@ -223,8 +223,59 @@ function ptRecover() {
 }
 ipcMain.handle("playtime", () => { const d = ptRead(); return { total: d.total, hist: d.hist || [] }; });
 // PT-END
+// XC-START
+let XS = null; const CP = new Map();
+const cloudCfg = () => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, "cloud.json"), "utf8")); } catch (e) { return {}; } };
+const cloudHost = () => { try { return new URL(cloudCfg().url).host; } catch (e) { return ""; } };
+const XCF = () => J("xc-session.bin");
+const xcSave = () => { try { if (XS && safeStorage.isEncryptionAvailable()) fs.writeFileSync(XCF(), safeStorage.encryptString(JSON.stringify(XS))); else fs.rmSync(XCF(), { force: true }); } catch (e) {} };
+const xcLoad = () => { try { XS = JSON.parse(safeStorage.decryptString(fs.readFileSync(XCF()))); } catch (e) { XS = null; } };
+const offUuid = n => { const h = crypto.createHash("md5").update("OfflinePlayer:" + n).digest(); h[6] = (h[6] & 0x0f) | 0x30; h[8] = (h[8] & 0x3f) | 0x80; const x = h.toString("hex"); return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20)}`; };
+const dash = x => `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20)}`;
+async function sb(p, { method = "GET", body, token, headers = {} } = {}) {
+  const c = cloudCfg(); if (!c.url || !c.anonKey) throw new Error("el servidor de cuentas no está configurado");
+  const r = await net.fetch(c.url + p, { method, headers: { apikey: c.anonKey, Authorization: "Bearer " + (token || c.anonKey), "Content-Type": "application/json", ...headers }, body: body === undefined ? undefined : Buffer.isBuffer(body) ? body : JSON.stringify(body) });
+  const txt = await r.text(); let j = null; try { j = JSON.parse(txt); } catch (e) {}
+  if (!r.ok) throw new Error((j && (j.msg || j.message || j.error_description || j.error)) || "HTTP " + r.status);
+  return j;
+}
+const sess = j => ({ access: j.access_token, refresh: j.refresh_token, exp: Date.now() + (j.expires_in || 3600) * 1000, uid: j.user.id });
+async function tok() {
+  if (!XS) throw new Error("no has iniciado sesión");
+  if (Date.now() > XS.exp - 60000) { const j = await sb("/auth/v1/token?grant_type=refresh_token", { method: "POST", body: { refresh_token: XS.refresh } }); XS = { ...XS, ...sess(j) }; xcSave(); }
+  return XS.access;
+}
+async function cloudProfile(u) {
+  const k = u.toLowerCase(), c = CP.get(k); if (c && Date.now() - c.at < 60000) return c.p;
+  const r = await sb(`/rest/v1/profiles?uuid=eq.${dash(k)}&select=username,skin_url,cape_url,model`); const p = r[0] || null; CP.set(k, { at: Date.now(), p }); return p;
+}
+async function xcSync(skin, cape, model) {
+  const t = await tok(), c = cloudCfg(), sha = b => crypto.createHash("sha1").update(b).digest("hex");
+  const up = async d => { if (!d) return null; const b = Buffer.from(d.split(",")[1], "base64"), n = `${XS.uid}/${sha(b)}.png`; await sb(`/storage/v1/object/skins/${n}`, { method: "POST", token: t, body: b, headers: { "Content-Type": "image/png", "x-upsert": "true" } }); return `${c.url}/storage/v1/object/public/skins/${n}`; };
+  const su = await up(skin), cu = await up(cape);
+  await sb(`/rest/v1/profiles?user_id=eq.${XS.uid}`, { method: "PATCH", token: t, body: { skin_url: su, cape_url: cu, model: model === "slim" ? "slim" : "classic", updated_at: new Date().toISOString() }, headers: { Prefer: "return=minimal" } });
+}
+ipcMain.handle("xcstatus", () => { const c = cloudCfg(); return { configured: !!(c.url && c.anonKey), user: XS ? XS.user : null }; });
+ipcMain.handle("xcsign", async (_, email, pass, user) => {
+  if (!/^\w{3,16}$/.test(user || "")) throw new Error("usuario no válido (3 a 16 letras, números o _)");
+  const j = await sb("/auth/v1/signup", { method: "POST", body: { email, password: pass } });
+  if (!j.access_token) throw new Error("revisa tu correo para confirmar la cuenta y luego pulsa Iniciar sesión");
+  XS = { ...sess(j), user };
+  try { await sb("/rest/v1/profiles", { method: "POST", token: XS.access, body: { user_id: XS.uid, username: user, uuid: offUuid(user) }, headers: { Prefer: "return=minimal" } }); }
+  catch (e) { XS = null; throw new Error(/duplicate|unique|23505/i.test(e.message) ? "ese usuario ya está en uso" : e.message); }
+  xcSave(); return { user };
+});
+ipcMain.handle("xclogin", async (_, email, pass) => {
+  const s = sess(await sb("/auth/v1/token?grant_type=password", { method: "POST", body: { email, password: pass } }));
+  const r = await sb(`/rest/v1/profiles?user_id=eq.${s.uid}&select=username`, { token: s.access });
+  if (!r.length) throw new Error("esta cuenta no tiene usuario Xenium");
+  XS = { ...s, user: r[0].username }; xcSave(); return { user: XS.user };
+});
+ipcMain.handle("xclogout", () => { XS = null; xcSave(); return true; });
+ipcMain.handle("xcsync", (_, s, c, m) => xcSync(s, c, m));
+// XC-END
 // SK-START
-const http = require("http");
+const cp = require("child_process");
 async function ensureAgent(send) {
   const jar = J("runtime", "authlib-injector.jar"); if (fs.existsSync(jar)) return jar;
   send({ t: "Descargando authlib-injector…" });
@@ -234,29 +285,20 @@ async function ensureAgent(send) {
   if (meta.checksums && meta.checksums.sha256 && crypto.createHash("sha256").update(buf).digest("hex") !== meta.checksums.sha256) throw new Error("hash no coincide");
   fs.mkdirSync(path.dirname(jar), { recursive: true }); fs.writeFileSync(jar, buf); return jar;
 }
+// El servidor de skins corre en un proceso aparte que sigue vivo aunque se cierre el launcher y se apaga solo cuando cierra el juego.
 async function startSkinServer(o, send) {
-  const jar = await ensureAgent(send), id = o.uuid.replace(/-/g, ""), bin = s => s ? Buffer.from(s.split(",")[1], "base64") : null;
-  const sha = b => crypto.createHash("sha1").update(b).digest("hex"), skin = bin(o.skin), cape = bin(o.cape);
-  const sh = skin && sha(skin), ch = cape && sha(cape);
-  const server = http.createServer((req, res) => {
-    const u = req.url.split("?")[0], j = (c, b) => { res.writeHead(c, { "Content-Type": "application/json" }); res.end(JSON.stringify(b)); };
-    const png = b => { res.writeHead(200, { "Content-Type": "image/png" }); res.end(b); };
-    if (u === "/") return j(200, { meta: { serverName: "Xenium", implementationName: "xenium-client", implementationVersion: "1" }, skinDomains: ["127.0.0.1"] });
-    if (skin && u === "/textures/" + sh) return png(skin);
-    if (cape && u === "/textures/" + ch) return png(cape);
-    if (u.startsWith("/sessionserver/session/minecraft/profile/")) {
-      if (u.split("/").pop() !== id) { res.writeHead(204); return res.end(); }
-      const base = `http://127.0.0.1:${server.address().port}/textures/`, tx = {};
-      if (skin) tx.SKIN = { url: base + sh, ...(o.model === "slim" ? { metadata: { model: "slim" } } : {}) };
-      if (cape) tx.CAPE = { url: base + ch };
-      const value = Buffer.from(JSON.stringify({ timestamp: Date.now(), profileId: id, profileName: o.name, textures: tx })).toString("base64");
-      return j(200, { id, name: o.name, properties: [{ name: "textures", value }] });
-    }
-    if (u === "/api/profiles/minecraft" && req.method === "POST") return j(200, [{ id, name: o.name }]);
-    res.writeHead(404); res.end();
+  const jar = await ensureAgent(send), c = cloudCfg(), stamp = Date.now();
+  const cfgp = J("runtime", `skin-${stamp}.json`), pidfile = J("runtime", `skin-${stamp}.pid`);
+  fs.writeFileSync(cfgp, JSON.stringify({ o: { uuid: o.uuid, name: o.name, skin: o.skin || "", cape: o.cape || "", model: o.model }, cloud: { url: c.url || "", anonKey: c.anonKey || "" }, pidfile }));
+  const ss = path.join(__dirname, "skinserver.js").replace("app.asar", "app.asar.unpacked");
+  const ch = cp.spawn(process.execPath, [ss, cfgp], { env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }, detached: true, stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+  const port = await new Promise((ok, no) => {
+    const t = setTimeout(() => no(new Error("el servidor de skins no respondió")), 8000);
+    ch.once("error", no); ch.once("exit", () => no(new Error("el servidor de skins se cerró")));
+    ch.stdout.once("data", d => { clearTimeout(t); ok(parseInt(String(d))); });
   });
-  await new Promise((ok, no) => { server.once("error", no); server.listen(0, "127.0.0.1", ok); });
-  return { server, args: [`-javaagent:${jar}=http://127.0.0.1:${server.address().port}`, "-Dauthlibinjector.noShowServerName"] };
+  ch.stdout.destroy(); ch.unref();
+  return { pidfile, args: [`-javaagent:${jar}=http://127.0.0.1:${port}`, "-Dauthlibinjector.noShowServerName"] };
 }
 ipcMain.handle("skinimport", async (_, name) => {
   name = String(name).trim(); if (!/^\w{3,16}$/.test(name)) throw new Error("nombre no válido");
@@ -278,7 +320,8 @@ ipcMain.handle("launch", async (_, o) => {
     const java = await ensureJava(await javaFor(o.v), send);
     const ld = o.custom ? { custom: o.custom } : o.forge ? { forge: path.join(gd, o.forge) } : await setupLoader(o, send);
     let inj = null;
-    if (o.acct !== "ms" && (o.skin || o.cape)) { try { inj = await startSkinServer(o, send); } catch (e) { send({ t: "Skins precisas no disponibles (" + e.message + "); usando el método alternativo." }); } }
+    if (XS && o.name === XS.user && o.acct !== "ms" && (o.skin || o.cape)) xcSync(o.skin, o.cape, o.model).catch(() => {});
+    if (o.acct !== "ms" && (o.skin || o.cape || cloudCfg().url)) { try { inj = await startSkinServer(o, send); } catch (e) { send({ t: "Skins precisas no disponibles (" + e.message + "); usando el método alternativo." }); } }
     if (inj) { for (const n of ["XeniumSkin", "EtysusSkin"]) fs.rmSync(path.join(gd, "resourcepacks", n), { recursive: true, force: true }); setSkinPack(gd, false); }
     else { const gs = applySkin(gd, o); if (o.skin && gs !== undefined && (gs ? "slim" : "classic") !== (o.model || "classic")) send({ t: "Aviso: sin el modo preciso, el juego offline usa el modelo " + (gs ? "slim" : "clásico") + " para tu UUID." }); }
     const L = new Client();
@@ -297,12 +340,12 @@ ipcMain.handle("launch", async (_, o) => {
     if (o.minram) opts.memory.min = o.minram + "G";
     if (inj) opts.customArgs = (opts.customArgs || []).concat(inj.args);
     const proc = await L.launch(opts);
-    if (inj) { if (proc) proc.once("close", () => inj.server.close()); else inj.server.close(); }
+    if (inj) fs.writeFileSync(inj.pidfile, proc ? String(proc.pid) : "dead");
     if (!proc) send({ t: "No se pudo iniciar el juego." });
     else {
       RUN[o.id] = proc; ptStart(proc, o); proc.once("close", () => { delete RUN[o.id]; win && !win.isDestroyed() && win.webContents.send("log", { running: Object.keys(RUN) }); });
       send({ t: "Juego iniciado.", running: Object.keys(RUN) });
-      if (o.after === "min") win.minimize(); if (o.after === "close") { if (inj) { send({ t: "Con skins activas el launcher se queda minimizado para servirlas." }); win.minimize(); } else setTimeout(() => app.quit(), 1500); }
+      if (o.after === "min") win.minimize(); if (o.after === "close") setTimeout(() => app.quit(), 1500);
     }
   } catch (e) { send({ t: "Error: " + e.message }); }
 });
@@ -406,3 +449,5 @@ app.whenReady().then(() => {
 app.on("window-all-closed", () => app.quit());
 
 app.whenReady().then(() => setTimeout(ptRecover, 3000));
+
+app.whenReady().then(() => xcLoad());
