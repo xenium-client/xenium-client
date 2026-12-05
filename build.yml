@@ -1,0 +1,73 @@
+name: Crear instalador de Xenium Client
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install
+      - name: Pruebas automáticas (cuentas, sesión, skins)
+        run: npm test
+      - run: npm run dist -- --publish never
+      - name: Verificar el contenido del paquete
+        shell: pwsh
+        run: |
+          npx --yes @electron/asar list dist/win-unpacked/resources/app.asar | Out-File -Encoding utf8 asar.txt
+          foreach ($f in 'main.js','preload.js','index.html','cloud.json','skinserver.js') {
+            if (-not (Select-String -Path asar.txt -Pattern ([regex]::Escape($f)) -Quiet)) { throw "Falta $f dentro de app.asar" }
+          }
+          if (-not (Test-Path dist/win-unpacked/resources/app.asar.unpacked/skinserver.js)) { throw "skinserver.js no está desempaquetado" }
+          $c = Get-Content cloud.json -Raw | ConvertFrom-Json
+          if (-not $c.url) { Write-Host "::warning::cloud.json no tiene url: las cuentas Xenium estarán desactivadas en este instalador" }
+      - name: Probar el .exe empaquetado
+        shell: pwsh
+        run: |
+          $env:SMOKE_OUT = "$PWD\smoke.json"
+          $p = Start-Process -FilePath "dist\win-unpacked\Xenium Client.exe" -ArgumentList "--smoke-test" -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "El .exe no terminó la prueba de humo" }
+          if (Test-Path smoke.json) { Get-Content smoke.json }
+          if ($p.ExitCode -ne 0) { throw "La prueba de humo del .exe falló (código $($p.ExitCode))" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Xenium-Client-Setup
+          path: dist/*.exe
+          if-no-files-found: error
+      - if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.exe
+
+  sql:
+    name: Probar la migración SQL (Postgres, RLS y permisos)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGPASSWORD: postgres
+      PGHOST: localhost
+      PGUSER: postgres
+      PGDATABASE: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - name: Esquema simulado de Supabase
+        run: psql -v ON_ERROR_STOP=1 -f test/sql/00_stubs.sql
+      - name: Migración, trigger, permisos y RLS
+        run: psql -v ON_ERROR_STOP=1 -f test/sql/10_accounts.test.sql

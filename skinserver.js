@@ -10,7 +10,7 @@ function create(o, cloud) {
   let host = ""; try { host = new URL(cloud.url).host; } catch (e) {}
   async function lookup(u) {
     if (!host) return null; const c = cache.get(u); if (c && Date.now() - c.at < 60000) return c.p;
-    const r = await fetch(`${cloud.url}/rest/v1/profiles?uuid=eq.${dash(u)}&select=username,skin_url,cape_url,model`, { headers: { apikey: cloud.anonKey, Authorization: "Bearer " + cloud.anonKey } });
+    const r = await fetch(`${cloud.url}/rest/v1/profiles?uuid=eq.${dash(u)}&select=username,skin_url,cape_url,model`, { headers: { apikey: cloud.anonKey, ...(String(cloud.anonKey).startsWith("sb_") ? {} : { Authorization: "Bearer " + cloud.anonKey }) } });
     const p = r.ok ? ((await r.json())[0] || null) : null; cache.set(u, { at: Date.now(), p }); return p;
   }
   const prof = (pid, name, su, cu, model) => {

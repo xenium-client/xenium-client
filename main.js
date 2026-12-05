@@ -224,30 +224,81 @@ function ptRecover() {
 ipcMain.handle("playtime", () => { const d = ptRead(); return { total: d.total, hist: d.hist || [] }; });
 // PT-END
 // XC-START
-let XS = null; const CP = new Map();
-const cloudCfg = () => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, "cloud.json"), "utf8")); } catch (e) { return {}; } };
-const cloudHost = () => { try { return new URL(cloudCfg().url).host; } catch (e) { return ""; } };
+// Cuentas Xenium (Supabase). Solo usa la clave pública (publishable/anon) y el token del propio usuario; nunca la service_role.
+let XS = null;
+const cloudCfg = () => { try { const c = JSON.parse(fs.readFileSync(process.env.XENIUM_CLOUD_JSON || path.join(__dirname, "cloud.json"), "utf8")); const key = c.publishableKey || c.anonKey || ""; return { url: String(c.url || "").replace(/\/+$/, ""), key, anonKey: key }; } catch (e) { return { url: "", key: "", anonKey: "" }; } };
 const XCF = () => J("xc-session.bin");
-const xcSave = () => { try { if (XS && safeStorage.isEncryptionAvailable()) fs.writeFileSync(XCF(), safeStorage.encryptString(JSON.stringify(XS))); else fs.rmSync(XCF(), { force: true }); } catch (e) {} };
+const xcSave = () => { try { if (XS && XS.persist && safeStorage.isEncryptionAvailable()) fs.writeFileSync(XCF(), safeStorage.encryptString(JSON.stringify(XS))); else fs.rmSync(XCF(), { force: true }); } catch (e) {} };
 const xcLoad = () => { try { XS = JSON.parse(safeStorage.decryptString(fs.readFileSync(XCF()))); } catch (e) { XS = null; } };
-const offUuid = n => { const h = crypto.createHash("md5").update("OfflinePlayer:" + n).digest(); h[6] = (h[6] & 0x0f) | 0x30; h[8] = (h[8] & 0x3f) | 0x80; const x = h.toString("hex"); return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20)}`; };
-const dash = x => `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20)}`;
+const coded = (code, msg) => Object.assign(new Error(msg), { code });
+function xcErr(e) {
+  const m = String((e && e.message) || e);
+  if (e && (e.code === "need_username" || e.code === "username_taken" || e.code === "invalid_username")) return m;
+  if (/email.?not.?confirmed/i.test(m + " " + ((e && e.code) || ""))) return "Confirma tu correo antes de iniciar sesión (revisa también la carpeta de spam).";
+  if (/invalid login credentials|invalid_credentials/i.test(m)) return "Correo o contraseña incorrectos.";
+  if (/already registered|already been registered|user_already_exists/i.test(m)) return "Ese correo ya está registrado. Inicia sesión.";
+  if (/at least \d+ characters|weak.?password/i.test(m)) return "La contraseña es demasiado corta (mínimo 6 caracteres).";
+  if (/rate limit|too many|over_email_send_rate_limit/i.test(m)) return "Demasiados intentos. Espera unos minutos e inténtalo de nuevo.";
+  if (/permission denied|42501/i.test(m)) return "La base de datos no tiene los permisos configurados: ejecuta supabase-migration-v2.sql en Supabase.";
+  if (/PGRST20\d|schema cache|does not exist|Could not find the (function|table)/i.test(m)) return "Faltan tablas o funciones en Supabase: ejecuta supabase-migration-v2.sql.";
+  if (/fetch failed|ENOTFOUND|ECONN|ETIMEDOUT|network/i.test(m)) return "Sin conexión con el servidor de cuentas.";
+  return m;
+}
 async function sb(p, { method = "GET", body, token, headers = {} } = {}) {
-  const c = cloudCfg(); if (!c.url || !c.anonKey) throw new Error("el servidor de cuentas no está configurado");
-  const r = await net.fetch(c.url + p, { method, headers: { apikey: c.anonKey, Authorization: "Bearer " + (token || c.anonKey), "Content-Type": "application/json", ...headers }, body: body === undefined ? undefined : Buffer.isBuffer(body) ? body : JSON.stringify(body) });
+  const c = cloudCfg(); if (!c.url || !c.key) throw new Error("El servidor de cuentas no está configurado (cloud.json).");
+  const auth = token ? { Authorization: "Bearer " + token } : c.key.startsWith("sb_") ? {} : { Authorization: "Bearer " + c.key };
+  const r = await net.fetch(c.url + p, { method, headers: { apikey: c.key, "Content-Type": "application/json", ...auth, ...headers }, body: body === undefined ? undefined : Buffer.isBuffer(body) ? body : JSON.stringify(body) });
   const txt = await r.text(); let j = null; try { j = JSON.parse(txt); } catch (e) {}
-  if (!r.ok) throw new Error((j && (j.msg || j.message || j.error_description || j.error)) || "HTTP " + r.status);
+  if (!r.ok) throw Object.assign(new Error((j && (j.msg || j.message || j.error_description || j.error)) || "HTTP " + r.status), { code: j && (j.error_code || j.code), status: r.status });
   return j;
 }
-const sess = j => ({ access: j.access_token, refresh: j.refresh_token, exp: Date.now() + (j.expires_in || 3600) * 1000, uid: j.user.id });
+const sess = j => ({ access: j.access_token, refresh: j.refresh_token, exp: Date.now() + (j.expires_in || 3600) * 1000, uid: (j.user || {}).id });
 async function tok() {
-  if (!XS) throw new Error("no has iniciado sesión");
-  if (Date.now() > XS.exp - 60000) { const j = await sb("/auth/v1/token?grant_type=refresh_token", { method: "POST", body: { refresh_token: XS.refresh } }); XS = { ...XS, ...sess(j) }; xcSave(); }
+  if (!XS) throw new Error("No has iniciado sesión en Xenium.");
+  if (Date.now() > XS.exp - 60000) {
+    try { XS = { ...XS, ...sess(await sb("/auth/v1/token?grant_type=refresh_token", { method: "POST", body: { refresh_token: XS.refresh } })) }; xcSave(); }
+    catch (e) { if (e.status && e.status < 500) { XS = null; xcSave(); throw new Error("Tu sesión de Xenium caducó. Inicia sesión de nuevo."); } throw e; }
+  }
   return XS.access;
 }
-async function cloudProfile(u) {
-  const k = u.toLowerCase(), c = CP.get(k); if (c && Date.now() - c.at < 60000) return c.p;
-  const r = await sb(`/rest/v1/profiles?uuid=eq.${dash(k)}&select=username,skin_url,cape_url,model`); const p = r[0] || null; CP.set(k, { at: Date.now(), p }); return p;
+const myProfile = async (token, uid) => { const r = await sb(`/rest/v1/profiles?user_id=eq.${uid}&select=username`, { token }); return r && r[0] ? r[0].username : null; };
+async function claim(token, name) {
+  try { return (await sb("/rest/v1/rpc/claim_profile", { method: "POST", token, body: { p_username: name } })).username; }
+  catch (e) {
+    if (/USERNAME_TAKEN/.test(e.message)) throw coded("username_taken", "Ese usuario ya está en uso.");
+    if (/INVALID_USERNAME/.test(e.message)) throw coded("invalid_username", "Usuario no válido (3 a 16 letras, números o _).");
+    throw e;
+  }
+}
+async function xcSign(email, pass, user, persist) {
+  user = String(user || "").trim();
+  if (!/^\w{3,16}$/.test(user)) throw coded("invalid_username", "Usuario no válido (3 a 16 letras, números o _).");
+  if (!/^\S+@\S+\.\S+$/.test(email || "")) throw new Error("Correo no válido.");
+  if (String(pass || "").length < 6) throw new Error("La contraseña es demasiado corta (mínimo 6 caracteres).");
+  if ((await sb("/rest/v1/rpc/username_available", { method: "POST", body: { p_username: user } })) === false) throw coded("username_taken", "Ese usuario ya está en uso.");
+  // El perfil lo crea la base de datos (trigger) a partir de data.username, aunque haya que confirmar el correo.
+  const j = await sb("/auth/v1/signup", { method: "POST", body: { email, password: pass, data: { username: user } } });
+  const u = j.user || j;
+  if (Array.isArray(u.identities) && u.identities.length === 0) throw new Error("Ese correo ya está registrado. Inicia sesión.");
+  if (!j.access_token) return { user, confirm: true };
+  const s = sess(j), name = (await myProfile(s.access, s.uid)) || (await claim(s.access, user));
+  XS = { ...s, user: name, persist: !!persist }; xcSave(); return { user: name, session: true };
+}
+async function xcLogin(email, pass, user, persist) {
+  const j = await sb("/auth/v1/token?grant_type=password", { method: "POST", body: { email, password: pass } });
+  const s = sess(j); let name = await myProfile(s.access, s.uid);
+  if (!name) {
+    const want = String(user || (j.user && j.user.user_metadata && j.user.user_metadata.username) || "").trim();
+    if (!want) throw coded("need_username", "Tu cuenta aún no tiene usuario Xenium. Escribe el que quieras usar y vuelve a iniciar sesión.");
+    name = await claim(s.access, want);
+  }
+  XS = { ...s, user: name, persist: !!persist }; xcSave(); return { user: name };
+}
+async function xcRestore() {
+  if (!XS) throw new Error("No hay una sesión de Xenium guardada.");
+  await tok(); const name = await myProfile(XS.access, XS.uid);
+  if (!name) { XS = null; xcSave(); throw new Error("La sesión guardada ya no es válida."); }
+  XS.user = name; xcSave(); return { user: name };
 }
 async function xcSync(skin, cape, model) {
   const t = await tok(), c = cloudCfg(), sha = b => crypto.createHash("sha1").update(b).digest("hex");
@@ -255,24 +306,14 @@ async function xcSync(skin, cape, model) {
   const su = await up(skin), cu = await up(cape);
   await sb(`/rest/v1/profiles?user_id=eq.${XS.uid}`, { method: "PATCH", token: t, body: { skin_url: su, cape_url: cu, model: model === "slim" ? "slim" : "classic", updated_at: new Date().toISOString() }, headers: { Prefer: "return=minimal" } });
 }
-ipcMain.handle("xcstatus", () => { const c = cloudCfg(); return { configured: !!(c.url && c.anonKey), user: XS ? XS.user : null }; });
-ipcMain.handle("xcsign", async (_, email, pass, user) => {
-  if (!/^\w{3,16}$/.test(user || "")) throw new Error("usuario no válido (3 a 16 letras, números o _)");
-  const j = await sb("/auth/v1/signup", { method: "POST", body: { email, password: pass } });
-  if (!j.access_token) throw new Error("revisa tu correo para confirmar la cuenta y luego pulsa Iniciar sesión");
-  XS = { ...sess(j), user };
-  try { await sb("/rest/v1/profiles", { method: "POST", token: XS.access, body: { user_id: XS.uid, username: user, uuid: offUuid(user) }, headers: { Prefer: "return=minimal" } }); }
-  catch (e) { XS = null; throw new Error(/duplicate|unique|23505/i.test(e.message) ? "ese usuario ya está en uso" : e.message); }
-  xcSave(); return { user };
-});
-ipcMain.handle("xclogin", async (_, email, pass) => {
-  const s = sess(await sb("/auth/v1/token?grant_type=password", { method: "POST", body: { email, password: pass } }));
-  const r = await sb(`/rest/v1/profiles?user_id=eq.${s.uid}&select=username`, { token: s.access });
-  if (!r.length) throw new Error("esta cuenta no tiene usuario Xenium");
-  XS = { ...s, user: r[0].username }; xcSave(); return { user: XS.user };
-});
-ipcMain.handle("xclogout", () => { XS = null; xcSave(); return true; });
-ipcMain.handle("xcsync", (_, s, c, m) => xcSync(s, c, m));
+const xw = f => async (_, ...a) => { try { return { ok: true, ...(await f(...a)) }; } catch (e) { return { ok: false, error: xcErr(e), code: e && e.code }; } };
+ipcMain.handle("xcstatus", () => { const c = cloudCfg(); return { configured: !!(c.url && c.key), user: XS ? XS.user : null }; });
+ipcMain.handle("xcsign", xw(xcSign));
+ipcMain.handle("xclogin", xw(xcLogin));
+ipcMain.handle("xcrestore", xw(xcRestore));
+ipcMain.handle("xcresend", xw(async email => { await sb("/auth/v1/resend", { method: "POST", body: { type: "signup", email } }); return {}; }));
+ipcMain.handle("xclogout", () => { XS = null; xcSave(); return { ok: true }; });
+ipcMain.handle("xcsync", xw(async (s, c, m) => { await xcSync(s, c, m); return {}; }));
 // XC-END
 // SK-START
 const cp = require("child_process");
@@ -286,10 +327,11 @@ async function ensureAgent(send) {
   fs.mkdirSync(path.dirname(jar), { recursive: true }); fs.writeFileSync(jar, buf); return jar;
 }
 // El servidor de skins corre en un proceso aparte que sigue vivo aunque se cierre el launcher y se apaga solo cuando cierra el juego.
-async function startSkinServer(o, send) {
-  const jar = await ensureAgent(send), c = cloudCfg(), stamp = Date.now();
+async function spawnSkinServer(o) {
+  const c = cloudCfg(), stamp = Date.now() + "-" + process.pid;
+  fs.mkdirSync(J("runtime"), { recursive: true });
   const cfgp = J("runtime", `skin-${stamp}.json`), pidfile = J("runtime", `skin-${stamp}.pid`);
-  fs.writeFileSync(cfgp, JSON.stringify({ o: { uuid: o.uuid, name: o.name, skin: o.skin || "", cape: o.cape || "", model: o.model }, cloud: { url: c.url || "", anonKey: c.anonKey || "" }, pidfile }));
+  fs.writeFileSync(cfgp, JSON.stringify({ o: { uuid: o.uuid, name: o.name, skin: o.skin || "", cape: o.cape || "", model: o.model }, cloud: { url: c.url, anonKey: c.key }, pidfile }));
   const ss = path.join(__dirname, "skinserver.js").replace("app.asar", "app.asar.unpacked");
   const ch = cp.spawn(process.execPath, [ss, cfgp], { env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }, detached: true, stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
   const port = await new Promise((ok, no) => {
@@ -298,6 +340,10 @@ async function startSkinServer(o, send) {
     ch.stdout.once("data", d => { clearTimeout(t); ok(parseInt(String(d))); });
   });
   ch.stdout.destroy(); ch.unref();
+  return { port, pidfile };
+}
+async function startSkinServer(o, send) {
+  const jar = await ensureAgent(send), { port, pidfile } = await spawnSkinServer(o);
   return { pidfile, args: [`-javaagent:${jar}=http://127.0.0.1:${port}`, "-Dauthlibinjector.noShowServerName"] };
 }
 ipcMain.handle("skinimport", async (_, name) => {
@@ -451,3 +497,14 @@ app.on("window-all-closed", () => app.quit());
 app.whenReady().then(() => setTimeout(ptRecover, 3000));
 
 app.whenReady().then(() => xcLoad());
+
+// Prueba de humo para CI: el .exe empaquetado arranca, expone la API y el servidor de skins funciona.
+async function smoke() {
+  const out = { api: false, skinserver: false, cloudConfigured: !!cloudCfg().url };
+  try { out.api = await win.webContents.executeJavaScript("typeof window.api==='object'&&typeof api.xcLogin==='function'&&typeof api.msLogin==='function'"); } catch (e) { out.apiError = String(e); }
+  try { out.ui = await win.webContents.executeJavaScript("(function(){try{showLogin();var a=['mslogin','xcopen','doLogin'].every(function(k){return !!document.querySelector('[data-act='+k+']')});XC.configured=true;XC.user=null;showXenium('');var b=!!document.querySelector('#xe')&&!!document.querySelector('#xp')&&!!document.querySelector('[data-act=xcgo]');return a&&b}catch(e){return String(e)}})()"); } catch (e) { out.ui = String(e); }
+  try { const r = await spawnSkinServer({ uuid: "11111111-1111-3111-8111-111111111111", name: "Smoke" }); out.skinserver = (await net.fetch(`http://127.0.0.1:${r.port}/`)).ok; fs.writeFileSync(r.pidfile, "dead"); } catch (e) { out.skinserverError = String(e); }
+  try { fs.writeFileSync(process.env.SMOKE_OUT || J("smoke.json"), JSON.stringify(out, null, 2)); } catch (e) {}
+  app.exit(out.api && out.skinserver && out.ui === true ? 0 : 1);
+}
+if (process.argv.includes("--smoke-test")) app.whenReady().then(() => setTimeout(smoke, 9000));

@@ -7,7 +7,7 @@ Launcher de Minecraft Java de código abierto, hecho con Electron.
 - Instancias independientes (carpeta, versión, RAM y ajustes propios)
 - Loaders: Vanilla, Fabric, Quilt y Forge
 - Inicio de sesión con Microsoft u offline
-- Gestor de mods (importar, activar/desactivar, eliminar) y modpacks
+- Gestor de mods (importar, activar/desactivar, eliminar), explorador de Modrinth y modpacks
 - Skins y capas, copias de seguridad, Xenium Optimizer (RAM/JVM)
 - Descarga automática de Java según la versión de Minecraft
 - Avisos de versiones y novedades desde GitHub
@@ -15,14 +15,24 @@ Launcher de Minecraft Java de código abierto, hecho con Electron.
 ## Requisitos
 
 - Windows 10/11
-- 4 GB RAM
+- [Node.js LTS](https://nodejs.org)
 
-## Instalacion
+## Ejecutar en desarrollo
 
-- Accede a la sección __Releases.__
-- Descarga la ultima version de Xenium.
-- Ejecuta el instalador `.exe`.
-- Sigue las instrucciones de instalacion.
+```bash
+npm install
+npm start
+```
+
+## Crear el instalador
+
+En Windows, abre `CREAR-INSTALADOR.bat`, o ejecuta:
+
+```bash
+npm run dist
+```
+
+El instalador queda en la carpeta `dist/`.
 
 ## Actualizaciones y anuncios
 
