@@ -1,7 +1,7 @@
 Xenium Client
 
 <p align="center">
-  <img src="assets/xenium-banner.png" alt="Xenium Client Banner" width="850">
+  <img src="assets/xenium-animation.gif" alt="Xenium Client" width="850">
 </p><h3 align="center">Your Minecraft. Your Experience. Your Control.</h3><p align="center">
   Un launcher moderno, ligero y de código abierto para Minecraft Java Edition.
   <br>
