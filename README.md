@@ -1,52 +1,110 @@
-# Xenium Client
+Xenium Client
 
-Launcher de Minecraft Java de código abierto, hecho con Electron.
+<p align="center">
+  <img src="assets/xenium-banner.png" alt="Xenium Client Banner" width="850">
+</p><h3 align="center">Your Minecraft. Your Experience. Your Control.</h3><p align="center">
+  Un launcher moderno, ligero y de código abierto para Minecraft Java Edition.
+  <br>
+  Diseñado para ofrecer control total sobre tus instalaciones, mods y configuraciones.
+</p><p align="center">
+  <img src="https://img.shields.io/badge/Platform-Windows-6478E8?style=for-the-badge&logo=windows&logoColor=white">
+  <img src="https://img.shields.io/badge/Engine-Electron-252525?style=for-the-badge&logo=electron&logoColor=white">
+  <img src="https://img.shields.io/badge/License-MIT-6478E8?style=for-the-badge">
+</p><p align="center">
+  <a href="https://github.com/USUARIO/REPOSITORIO/releases/latest">
+    <img src="https://img.shields.io/badge/Download-Xenium_Client-6478E8?style=for-the-badge&logo=github&logoColor=white">
+  </a>
+</p>---
 
-## Características
+Overview
 
-- Instancias independientes (carpeta, versión, RAM y ajustes propios)
-- Loaders: Vanilla, Fabric, Quilt y Forge
-- Inicio de sesión con Microsoft u offline
-- Gestor de mods (importar, activar/desactivar, eliminar), explorador de Modrinth y modpacks
-- Skins y capas, copias de seguridad, Xenium Optimizer (RAM/JVM)
-- Descarga automática de Java según la versión de Minecraft
-- Avisos de versiones y novedades desde GitHub
+Xenium Client es un launcher de Minecraft Java Edition desarrollado con Electron y diseñado para ofrecer una experiencia flexible, personalizable y accesible.
 
-## Requisitos
+Administra tus instalaciones, configura tu entorno de juego, gestiona mods y mantén tus perfiles organizados desde una única interfaz.
 
-- Windows 10/11
-- [Node.js LTS](https://nodejs.org)
+Features
 
-## Ejecutar en desarrollo
+Installation Management
 
-```bash
-npm install
-npm start
-```
+- Instancias independientes con carpetas, versiones, RAM y configuraciones propias.
+- Soporte para Minecraft Vanilla.
+- Instalación de Fabric, Quilt y Forge.
+- Descarga automática de Java según la versión de Minecraft.
 
-## Crear el instalador
+Mod Management
 
-En Windows, abre `CREAR-INSTALADOR.bat`, o ejecuta:
+- Importación, activación, desactivación y eliminación de mods.
+- Explorador de mods de Modrinth.
+- Gestión de modpacks.
+- Organización de instalaciones independientes.
 
-```bash
-npm run dist
-```
+Account System
 
-El instalador queda en la carpeta `dist/`.
+- Inicio de sesión con Microsoft.
+- Modo Offline.
+- Gestión de skins y capas.
 
-## Actualizaciones y anuncios
+Optimization & Configuration
 
-En **Ajustes > Launcher** puedes poner `usuario/repositorio`. Xenium leerá:
+- Xenium Optimizer para ajustes de RAM y JVM.
+- Configuración personalizada por instancia.
+- Control sobre los parámetros de lanzamiento.
 
-- las *Releases* del repositorio para avisar de nuevas versiones;
-- un archivo `announcements.json` en la raíz del repositorio (ver `data/announcements.example.json`).
+Additional Features
 
-## Contribuir
+- Copias de seguridad.
+- Avisos de nuevas versiones.
+- Novedades y anuncios desde GitHub.
 
-Las contribuciones son bienvenidas: abre un *issue* o un *pull request*.
+Installation
 
-## Licencia
+Recommended installation method: Windows Setup
 
-[MIT](LICENSE)
+1. Visit the "latest Xenium Client release" (https://github.com/USUARIO/REPOSITORIO/releases/latest).
+2. Download the "Xenium Client Setup.exe" installer.
+3. Run the installer and follow the installation instructions.
+4. Launch Xenium Client.
 
-Xenium Client no está afiliado a Mojang ni a Microsoft. Minecraft es una marca de Mojang AB.
+«Important: Download and run the Setup installer. Do not download or execute the "dist" folder as your installation method.»
+
+Requirements
+
+Component| Requirement
+Operating System| Windows 10 / Windows 11
+Game| Minecraft Java Edition
+Launcher Runtime| Electron
+Java| Automatically downloaded when required
+
+Updates & Announcements
+
+Xenium Client can retrieve release updates and announcements from its configured GitHub repository.
+
+To configure the repository:
+
+1. Open Xenium Client.
+2. Navigate to Settings → Launcher.
+3. Enter the repository in the "usuario/repositorio" format.
+
+Xenium will use the repository's GitHub Releases to notify you about new versions and read announcements from the "announcements.json" file in the repository root.
+
+Contributing
+
+Contributions are welcome.
+
+If you have suggestions, encounter a bug or want to contribute to the project, feel free to open an Issue or submit a Pull Request.
+
+License
+
+This project is licensed under the "MIT License" (LICENSE).
+
+Xenium Client is not affiliated with Mojang Studios or Microsoft.
+
+Minecraft is a trademark of Mojang AB.
+
+---
+
+<p align="center">
+  <strong>XENIUM CLIENT</strong>
+  <br>
+  <sub>Built for Minecraft. Designed for you.</sub>
+</p>
