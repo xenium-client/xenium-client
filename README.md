@@ -83,7 +83,7 @@ To configure the repository:
 
 1. Open Xenium Client.
 2. Navigate to Settings → Launcher.
-3. Enter the repository in the "usuario/repositorio" format.
+3. Enter the repository in the "xenium-client/xenium-client" format.
 
 Xenium will use the repository's GitHub Releases to notify you about new versions and read announcements from the "announcements.json" file in the repository root.
 
